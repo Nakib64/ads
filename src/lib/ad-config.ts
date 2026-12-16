@@ -3,6 +3,7 @@ export interface AdsterraConfig {
   popunderScriptUrl: string;
   socialBarScriptUrl: string;
   bannerScriptUrl: string;
+  directLinkUrl: string;
   bannerContainerId: string;
   bannerKey: string;
   bannerWidth: number;
@@ -13,6 +14,7 @@ export interface AdsterraConfig {
   hasLivePopunder: boolean;
   hasLiveSocialBar: boolean;
   hasLiveBanner: boolean;
+  hasDirectLink: boolean;
 }
 
 /**
@@ -80,6 +82,9 @@ export function getAdsterraConfig(): AdsterraConfig {
   const bannerScriptUrl = sanitizeAdUrl(
     process.env.NEXT_PUBLIC_ADSTERRA_BANNER_SCRIPT_URL
   );
+  const directLinkUrl = sanitizeAdUrl(
+    process.env.NEXT_PUBLIC_ADSTERRA_DIRECT_LINK_URL
+  );
   const bannerContainerId = (
     process.env.NEXT_PUBLIC_ADSTERRA_BANNER_CONTAINER_ID ?? ""
   )
@@ -112,6 +117,7 @@ export function getAdsterraConfig(): AdsterraConfig {
     popunderScriptUrl,
     socialBarScriptUrl,
     bannerScriptUrl,
+    directLinkUrl,
     bannerContainerId,
     bannerKey,
     bannerWidth,
@@ -122,12 +128,13 @@ export function getAdsterraConfig(): AdsterraConfig {
     hasLivePopunder: Boolean(popunderScriptUrl),
     hasLiveSocialBar: Boolean(socialBarScriptUrl),
     hasLiveBanner: Boolean(bannerScriptUrl),
+    hasDirectLink: Boolean(directLinkUrl),
   };
 }
 
 /**
  * Resolves the active VAST URL (live Adsterra VAST tag or local /api/demo-vast XML endpoint)
- * and replaces standard VAST macros dynamically before passing to Google IMA SDK.
+ * and replaces standard VAST macros dynamically.
  */
 export function buildResolvedVastUrl(
   config: AdsterraConfig,
@@ -146,9 +153,7 @@ export function buildResolvedVastUrl(
     typeof window !== "undefined" ? window.location.href : origin;
   const referrer = typeof document !== "undefined" ? document.referrer : "";
 
-  const baseUrl = isDemo
-    ? `${origin}/api/demo-vast`
-    : config.vastTagUrl;
+  const baseUrl = isDemo ? `${origin}/api/demo-vast` : config.vastTagUrl;
 
   const cacheBuster = `${Date.now()}${Math.floor(Math.random() * 100000)}`;
   const timestamp = String(Math.floor(Date.now() / 1000));

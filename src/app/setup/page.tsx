@@ -24,6 +24,11 @@ export default function SetupPage() {
       name: "Adsterra Banner Script URL",
       configured: config.hasLiveBanner,
     },
+    {
+      envKey: "NEXT_PUBLIC_ADSTERRA_DIRECT_LINK_URL",
+      name: "Adsterra Direct Link Fallback URL",
+      configured: config.hasDirectLink,
+    },
   ];
 
   return (
