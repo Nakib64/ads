@@ -21,8 +21,18 @@ export default function SetupPage() {
     },
     {
       envKey: "NEXT_PUBLIC_ADSTERRA_BANNER_SCRIPT_URL",
-      name: "Adsterra Banner Script URL",
+      name: "Adsterra Banner 1 Script URL",
       configured: config.hasLiveBanner,
+    },
+    {
+      envKey: "NEXT_PUBLIC_ADSTERRA_BANNER_2_SCRIPT_URL",
+      name: "Adsterra Banner 2 Script URL (Optional Dedicated Key)",
+      configured: config.hasLiveBanner2,
+    },
+    {
+      envKey: "NEXT_PUBLIC_ADSTERRA_BANNER_3_SCRIPT_URL",
+      name: "Adsterra Banner 3 Script URL (Optional Dedicated Key)",
+      configured: config.hasLiveBanner3,
     },
     {
       envKey: "NEXT_PUBLIC_ADSTERRA_DIRECT_LINK_URL",

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { AdsterraConfig } from "@/lib/ad-config";
+import type { AdsterraBannerUnit, AdsterraConfig } from "@/lib/ad-config";
 import type { TelemetryEventPayload } from "@/lib/telemetry-types";
 
 declare global {
@@ -16,11 +16,118 @@ declare global {
   }
 }
 
+let bannerMountQueue: Promise<void> = Promise.resolve();
+
+function enqueueBannerMount(task: () => Promise<void>): void {
+  bannerMountQueue = bannerMountQueue.then(task).catch(() => {});
+}
+
+interface AdsterraBannerSlotProps {
+  unit: AdsterraBannerUnit;
+  onTelemetry: (payload: Omit<TelemetryEventPayload, "sessionId">) => void;
+}
+
+/**
+ * Mounts one Adsterra atOptions banner sequentially so multiple banners on the page
+ * never overwrite each other's global window.atOptions configuration.
+ */
+export function AdsterraBannerSlot({
+  unit,
+  onTelemetry,
+}: AdsterraBannerSlotProps) {
+  const slotRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const slotEl = slotRef.current;
+    if (!slotEl || slotEl.dataset.loaded === "1") return;
+    if (document.querySelector(`script[data-adsterra-banner="${unit.id}"]`)) {
+      slotEl.dataset.loaded = "1";
+      return;
+    }
+
+    slotEl.dataset.loaded = "1";
+
+    enqueueBannerMount(
+      () =>
+        new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timeoutId);
+            resolve();
+          };
+          const timeoutId = window.setTimeout(finish, 4000);
+
+          if (unit.key) {
+            window.atOptions = {
+              key: unit.key,
+              format: unit.format,
+              height: unit.height,
+              width: unit.width,
+              params: {},
+            };
+          }
+
+          const script = document.createElement("script");
+          script.src = unit.scriptUrl;
+          script.async = true;
+          script.setAttribute("data-cfasync", "false");
+          script.dataset.adsterraBanner = unit.id;
+          script.onload = () => {
+            onTelemetry({
+              type: "banner_loaded",
+              isDemo: false,
+              metadata: {
+                slotId: unit.id,
+                dedicatedKey: unit.isDedicatedKey,
+              },
+            });
+            window.setTimeout(finish, 150);
+          };
+          script.onerror = () => {
+            onTelemetry({
+              type: "adblock_detected",
+              isDemo: false,
+              errorMessage: `Adsterra ${unit.id} script blocked`,
+            });
+            finish();
+          };
+          slotEl.appendChild(script);
+        })
+    );
+  }, [
+    onTelemetry,
+    unit.format,
+    unit.height,
+    unit.id,
+    unit.isDedicatedKey,
+    unit.key,
+    unit.scriptUrl,
+    unit.width,
+  ]);
+
+  return (
+    <div className="neu-inset flex w-full justify-center overflow-x-auto rounded-2xl p-2">
+      <div
+        ref={slotRef}
+        id={unit.containerId}
+        className="flex items-center justify-center"
+        style={{
+          minWidth: `${unit.width}px`,
+          minHeight: `${unit.height}px`,
+        }}
+      />
+    </div>
+  );
+}
+
 interface AdsterraPostAdManagerProps {
   config: AdsterraConfig;
   activated: boolean;
   activationCount: number;
   lastVastOutcome: string | null;
+  secondaryBanners?: AdsterraBannerUnit[];
   onTelemetry: (payload: Omit<TelemetryEventPayload, "sessionId">) => void;
 }
 
@@ -29,6 +136,7 @@ export function AdsterraPostAdManager({
   activated,
   activationCount,
   lastVastOutcome,
+  secondaryBanners,
   onTelemetry,
 }: AdsterraPostAdManagerProps) {
   const [popunderScriptStatus, setPopunderScriptStatus] = useState<
@@ -39,11 +147,11 @@ export function AdsterraPostAdManager({
   >("idle");
   const [dismissedAtCount, setDismissedAtCount] = useState<number | null>(null);
 
-  const bannerSlotRef = useRef<HTMLDivElement>(null);
   const injectedPopunderRef = useRef(false);
   const injectedSocialBarRef = useRef(false);
-  const injectedBannerRef = useRef(false);
   const lastTrackedActivationRef = useRef(0);
+
+  const bannersToRender = secondaryBanners ?? config.banners;
 
   const popunderState: "standby" | "arming" | "armed" | "blocked" | "demo_armed" =
     !activated
@@ -73,68 +181,25 @@ export function AdsterraPostAdManager({
 
   const demoSocialDismissed = dismissedAtCount === activationCount;
 
-  // Mount Adsterra atOptions iframe / native banner safely inside its dedicated slot
-  useEffect(() => {
-    if (!config.hasLiveBanner || injectedBannerRef.current) return;
-    const slotEl = bannerSlotRef.current;
-    if (!slotEl || slotEl.dataset.loaded === "1") return;
-    if (document.querySelector('script[data-adsterra-unit="banner"]')) {
-      injectedBannerRef.current = true;
-      return;
-    }
-
-    injectedBannerRef.current = true;
-    slotEl.dataset.loaded = "1";
-
-    if (config.bannerKey) {
-      window.atOptions = {
-        key: config.bannerKey,
-        format: config.bannerFormat,
-        height: config.bannerHeight,
-        width: config.bannerWidth,
-        params: {},
-      };
-    }
-
-    const script = document.createElement("script");
-    script.src = config.bannerScriptUrl;
-    script.async = true;
-    script.setAttribute("data-cfasync", "false");
-    script.dataset.adsterraUnit = "banner";
-    script.onload = () => {
-      onTelemetry({ type: "banner_loaded", isDemo: false });
-    };
-    script.onerror = () => {
-      onTelemetry({
-        type: "adblock_detected",
-        isDemo: false,
-        errorMessage: "Adsterra banner script blocked",
-      });
-    };
-    slotEl.appendChild(script);
-  }, [
-    config.bannerFormat,
-    config.bannerHeight,
-    config.bannerKey,
-    config.bannerScriptUrl,
-    config.bannerWidth,
-    config.hasLiveBanner,
-    onTelemetry,
-  ]);
-
-  // Activate Popunder + Social Bar strictly AFTER VAST video ad completes/exits
+  // Activate Popunder + Social Bar immediately on load (and keep telemetry synced across VAST runs)
   useEffect(() => {
     if (!activated || activationCount === 0) return;
 
     const isNewActivation = lastTrackedActivationRef.current !== activationCount;
     lastTrackedActivationRef.current = activationCount;
 
-    // 1. Popunder Activation
+    // 1. Popunder Activation (All-Time)
     if (config.hasLivePopunder) {
-      if (
-        !injectedPopunderRef.current &&
-        !document.querySelector('script[data-adsterra-unit="popunder"]')
-      ) {
+      const existingPop = document.querySelector<HTMLScriptElement>(
+        'script[data-adsterra-unit="popunder"]'
+      );
+      if (existingPop) {
+        injectedPopunderRef.current = true;
+        const state = existingPop.dataset.loadState;
+        if (state === "loaded" || state === "blocked") {
+          queueMicrotask(() => setPopunderScriptStatus(state));
+        }
+      } else if (!injectedPopunderRef.current) {
         injectedPopunderRef.current = true;
         const popScript = document.createElement("script");
         popScript.src = config.popunderScriptUrl;
@@ -142,14 +207,16 @@ export function AdsterraPostAdManager({
         popScript.setAttribute("data-cfasync", "false");
         popScript.dataset.adsterraUnit = "popunder";
         popScript.onload = () => {
+          popScript.dataset.loadState = "loaded";
           setPopunderScriptStatus("loaded");
           onTelemetry({
             type: "popunder_armed",
             isDemo: false,
-            metadata: { triggerReason: lastVastOutcome ?? "post_vast" },
+            metadata: { triggerReason: lastVastOutcome ?? "page_load" },
           });
         };
         popScript.onerror = () => {
+          popScript.dataset.loadState = "blocked";
           setPopunderScriptStatus("blocked");
           onTelemetry({
             type: "adblock_detected",
@@ -163,16 +230,22 @@ export function AdsterraPostAdManager({
       onTelemetry({
         type: "popunder_armed",
         isDemo: true,
-        metadata: { triggerReason: lastVastOutcome ?? "post_vast" },
+        metadata: { triggerReason: lastVastOutcome ?? "page_load" },
       });
     }
 
     // 2. Social Bar Activation
     if (config.hasLiveSocialBar) {
-      if (
-        !injectedSocialBarRef.current &&
-        !document.querySelector('script[data-adsterra-unit="social-bar"]')
-      ) {
+      const existingSocial = document.querySelector<HTMLScriptElement>(
+        'script[data-adsterra-unit="social-bar"]'
+      );
+      if (existingSocial) {
+        injectedSocialBarRef.current = true;
+        const state = existingSocial.dataset.loadState;
+        if (state === "loaded" || state === "blocked") {
+          queueMicrotask(() => setSocialBarScriptStatus(state));
+        }
+      } else if (!injectedSocialBarRef.current) {
         injectedSocialBarRef.current = true;
         const socialScript = document.createElement("script");
         socialScript.src = config.socialBarScriptUrl;
@@ -180,14 +253,16 @@ export function AdsterraPostAdManager({
         socialScript.setAttribute("data-cfasync", "false");
         socialScript.dataset.adsterraUnit = "social-bar";
         socialScript.onload = () => {
+          socialScript.dataset.loadState = "loaded";
           setSocialBarScriptStatus("loaded");
           onTelemetry({
             type: "social_bar_loaded",
             isDemo: false,
-            metadata: { triggerReason: lastVastOutcome ?? "post_vast" },
+            metadata: { triggerReason: lastVastOutcome ?? "page_load" },
           });
         };
         socialScript.onerror = () => {
+          socialScript.dataset.loadState = "blocked";
           setSocialBarScriptStatus("blocked");
           onTelemetry({
             type: "adblock_detected",
@@ -201,7 +276,7 @@ export function AdsterraPostAdManager({
       onTelemetry({
         type: "social_bar_loaded",
         isDemo: true,
-        metadata: { triggerReason: lastVastOutcome ?? "post_vast" },
+        metadata: { triggerReason: lastVastOutcome ?? "page_load" },
       });
     }
   }, [
@@ -280,17 +355,15 @@ export function AdsterraPostAdManager({
           </div>
         </div>
 
-        {config.hasLiveBanner && (
-          <div className="neu-inset mt-4 flex justify-center overflow-x-auto rounded-2xl p-2">
-            <div
-              ref={bannerSlotRef}
-              id={config.bannerContainerId || "adsterra-banner-slot"}
-              className="flex items-center justify-center"
-              style={{
-                minWidth: `${config.bannerWidth}px`,
-                minHeight: `${config.bannerHeight}px`,
-              }}
-            />
+        {bannersToRender.length > 0 && (
+          <div className="mt-4 flex flex-col gap-3">
+            {bannersToRender.map((unit) => (
+              <AdsterraBannerSlot
+                key={unit.id}
+                unit={unit}
+                onTelemetry={onTelemetry}
+              />
+            ))}
           </div>
         )}
       </div>

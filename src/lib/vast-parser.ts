@@ -134,6 +134,7 @@ export function fireVastBeacons(urls?: string[]): void {
         fetch(finalUrl, {
           method: "GET",
           mode: "no-cors",
+          credentials: "include",
           keepalive: true,
           cache: "no-store",
           referrerPolicy: "origin-when-cross-origin",
@@ -376,13 +377,26 @@ export async function fetchAndParseVastClient(
   }
 
   try {
-    const response = await fetch(vastTagUrl, {
-      method: "GET",
-      referrerPolicy: "origin-when-cross-origin",
-      headers: {
-        Accept: "application/xml, text/xml, */*",
-      },
-    });
+    let response: Response;
+    try {
+      response = await fetch(vastTagUrl, {
+        method: "GET",
+        credentials: "include",
+        referrerPolicy: "origin-when-cross-origin",
+        headers: {
+          Accept: "application/xml, text/xml, */*",
+        },
+      });
+    } catch {
+      response = await fetch(vastTagUrl, {
+        method: "GET",
+        credentials: "omit",
+        referrerPolicy: "origin-when-cross-origin",
+        headers: {
+          Accept: "application/xml, text/xml, */*",
+        },
+      });
+    }
 
     if (!response.ok) {
       return {
