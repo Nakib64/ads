@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-background: #e8eef5;
+  --color-foreground: #1e293b;
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background-color: #e8eef5;
+  color: #1e293b;
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+}
+
+.neu-surface {
+  background: #e8eef5;
+  box-shadow: 10px 10px 20px #c4cedb, -10px -10px 20px #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+}
+
+.neu-card {
+  background: #e8eef5;
+  box-shadow: 6px 6px 14px #c6d0dd, -6px -6px 14px #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+}
+
+.neu-inset {
+  background: #e3eaf2;
+  box-shadow: inset 5px 5px 10px #c2ccd9, inset -5px -5px 10px #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+}
+
+.neu-btn {
+  background: #e8eef5;
+  box-shadow: 5px 5px 10px #c4cedb, -5px -5px 10px #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  transition: box-shadow 150ms ease, transform 150ms ease, background-color 150ms ease;
+}
+
+.neu-btn:hover {
+  box-shadow: 3px 3px 7px #c4cedb, -3px -3px 7px #ffffff;
+}
+
+.neu-btn:active,
+.neu-btn-pressed {
+  background: #e3eaf2;
+  box-shadow: inset 4px 4px 8px #c2ccd9, inset -4px -4px 8px #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+}
+
+.neu-btn-emerald {
+  background: linear-gradient(145deg, #10b981, #059669);
+  color: #ffffff;
+  box-shadow: 5px 5px 12px rgba(5, 150, 105, 0.32), -4px -4px 10px #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  transition: filter 150ms ease, transform 150ms ease;
+}
+
+.neu-btn-emerald:hover {
+  filter: brightness(1.05);
+}
+
+.neu-btn-emerald:active {
+  transform: scale(0.98);
+}
+
+.neu-btn-amber {
+  background: linear-gradient(145deg, #f59e0b, #d97706);
+  color: #ffffff;
+  box-shadow: 5px 5px 12px rgba(217, 119, 6, 0.3), -4px -4px 10px #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  transition: filter 150ms ease, transform 150ms ease;
+}
+
+.neu-btn-amber:hover {
+  filter: brightness(1.05);
+}
+
+.neu-btn-amber:active {
+  transform: scale(0.98);
+}
