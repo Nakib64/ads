@@ -1,4 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type {
   StoredTelemetryEvent,
@@ -7,8 +8,6 @@ import type {
   TelemetryKPIs,
 } from "./telemetry-types";
 
-const DATA_DIR = path.join(process.cwd(), ".data");
-const TELEMETRY_FILE = path.join(DATA_DIR, "telemetry.json");
 const MAX_STORED_EVENTS = 1500;
 
 interface TelemetryFileShape {
@@ -16,21 +15,46 @@ interface TelemetryFileShape {
 }
 
 let writeChain: Promise<void> = Promise.resolve();
+let memoryEvents: StoredTelemetryEvent[] = [];
+
+function resolveDataFile(): string {
+  const dir = process.env.VERCEL
+    ? path.join(os.tmpdir(), "calcpulse-data")
+    : path.join(process.cwd(), ".data");
+  return path.join(dir, "telemetry.json");
+}
 
 async function ensureDataFile(): Promise<TelemetryFileShape> {
-  await mkdir(DATA_DIR, { recursive: true });
+  const filePath = resolveDataFile();
   try {
-    const raw = await readFile(TELEMETRY_FILE, "utf8");
-    const parsed = JSON.parse(raw) as Partial<TelemetryFileShape>;
-    if (Array.isArray(parsed.events)) {
-      return { events: parsed.events };
+    await mkdir(path.dirname(filePath), { recursive: true });
+    try {
+      const raw = await readFile(filePath, "utf8");
+      const parsed = JSON.parse(raw) as Partial<TelemetryFileShape>;
+      if (Array.isArray(parsed.events)) {
+        memoryEvents = parsed.events;
+        return { events: parsed.events };
+      }
+    } catch {
+      // File not yet initialized or unreadable
     }
+    const initial: TelemetryFileShape = { events: memoryEvents };
+    await writeFile(filePath, JSON.stringify(initial, null, 2), "utf8");
+    return initial;
   } catch {
-    // Initialize fresh store if missing or corrupted
+    return { events: [...memoryEvents] };
   }
-  const initial: TelemetryFileShape = { events: [] };
-  await writeFile(TELEMETRY_FILE, JSON.stringify(initial, null, 2), "utf8");
-  return initial;
+}
+
+async function persistEvents(events: StoredTelemetryEvent[]): Promise<void> {
+  memoryEvents = events;
+  const filePath = resolveDataFile();
+  try {
+    await mkdir(path.dirname(filePath), { recursive: true });
+    await writeFile(filePath, JSON.stringify({ events }, null, 2), "utf8");
+  } catch {
+    // Keep in-memory telemetry intact if filesystem is read-only
+  }
 }
 
 export async function recordTelemetryEvent(
@@ -42,28 +66,27 @@ export async function recordTelemetryEvent(
     timestamp: new Date().toISOString(),
   };
 
-  writeChain = writeChain.then(async () => {
-    const data = await ensureDataFile();
-    data.events.push(stored);
-    if (data.events.length > MAX_STORED_EVENTS) {
-      data.events = data.events.slice(-MAX_STORED_EVENTS);
-    }
-    await writeFile(TELEMETRY_FILE, JSON.stringify(data, null, 2), "utf8");
-  });
+  writeChain = writeChain
+    .catch(() => {})
+    .then(async () => {
+      const data = await ensureDataFile();
+      data.events.push(stored);
+      if (data.events.length > MAX_STORED_EVENTS) {
+        data.events = data.events.slice(-MAX_STORED_EVENTS);
+      }
+      await persistEvents(data.events);
+    });
 
   await writeChain;
   return stored;
 }
 
 export async function resetTelemetryStore(): Promise<void> {
-  writeChain = writeChain.then(async () => {
-    await mkdir(DATA_DIR, { recursive: true });
-    await writeFile(
-      TELEMETRY_FILE,
-      JSON.stringify({ events: [] }, null, 2),
-      "utf8"
-    );
-  });
+  writeChain = writeChain
+    .catch(() => {})
+    .then(async () => {
+      await persistEvents([]);
+    });
   await writeChain;
 }
 

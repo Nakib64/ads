@@ -320,7 +320,7 @@ export const VastVideoModal = forwardRef<VastVideoModalHandle, VastVideoModalPro
             const renderingSettings = new ima.AdsRenderingSettings();
             renderingSettings.restoreCustomPlaybackStateOnAdBreakComplete = true;
             renderingSettings.enablePreloading = true;
-            renderingSettings.loadVideoTimeout = 8000;
+            renderingSettings.loadVideoTimeout = 15000;
 
             const manager = evt.getAdsManager(contentVideo, renderingSettings);
             adsManagerRef.current = manager;
@@ -501,7 +501,7 @@ export const VastVideoModal = forwardRef<VastVideoModalHandle, VastVideoModalPro
                 retryReq.linearAdSlotHeight = height;
                 retryReq.nonLinearAdSlotWidth = width;
                 retryReq.nonLinearAdSlotHeight = Math.round(height * 0.3);
-                retryReq.vastLoadTimeout = 10000;
+                retryReq.vastLoadTimeout = 20000;
                 adsLoader.requestAds(retryReq);
               })
               .catch((fetchErr) => {
@@ -535,7 +535,7 @@ export const VastVideoModal = forwardRef<VastVideoModalHandle, VastVideoModalPro
         adsRequest.linearAdSlotHeight = height;
         adsRequest.nonLinearAdSlotWidth = width;
         adsRequest.nonLinearAdSlotHeight = Math.round(height * 0.3);
-        adsRequest.vastLoadTimeout = 10000;
+        adsRequest.vastLoadTimeout = 20000;
 
         onTelemetry({
           type: "vast_request",
