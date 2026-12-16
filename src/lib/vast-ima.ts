@@ -18,6 +18,7 @@ export interface ImaAdError {
   getMessage(): string;
   getErrorCode(): number;
   getVastErrorCode?(): number;
+  getInnerError?(): Error | null;
 }
 
 export interface ImaAdErrorEvent {
@@ -57,6 +58,7 @@ export interface ImaAdsRequest {
   linearAdSlotHeight: number;
   nonLinearAdSlotWidth: number;
   nonLinearAdSlotHeight: number;
+  vastLoadTimeout?: number;
   forceNonLinearFullSlot?: boolean;
 }
 
@@ -140,7 +142,7 @@ let imaLoadPromise: Promise<GoogleImaNamespace> | null = null;
  * Loads the Google IMA HTML5 SDK once and returns window.google.ima.
  * Rejects cleanly if blocked by an ad blocker or network failure.
  */
-export function loadImaSdk(timeoutMs = 7000): Promise<GoogleImaNamespace> {
+export function loadImaSdk(timeoutMs = 12000): Promise<GoogleImaNamespace> {
   if (typeof window === "undefined") {
     return Promise.reject(new Error("IMA SDK requires browser environment"));
   }

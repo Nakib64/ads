@@ -4,6 +4,18 @@ import { useEffect, useRef, useState } from "react";
 import type { AdsterraConfig } from "@/lib/ad-config";
 import type { TelemetryEventPayload } from "@/lib/telemetry-types";
 
+declare global {
+  interface Window {
+    atOptions?: {
+      key: string;
+      format: string;
+      height: number;
+      width: number;
+      params: Record<string, unknown>;
+    };
+  }
+}
+
 interface AdsterraPostAdManagerProps {
   config: AdsterraConfig;
   activated: boolean;
@@ -27,43 +39,67 @@ export function AdsterraPostAdManager({
   >("idle");
   const [dismissedAtCount, setDismissedAtCount] = useState<number | null>(null);
 
+  const bannerSlotRef = useRef<HTMLDivElement>(null);
   const injectedPopunderRef = useRef(false);
   const injectedSocialBarRef = useRef(false);
   const injectedBannerRef = useRef(false);
   const lastTrackedActivationRef = useRef(0);
 
-  const popunderState: "standby" | "armed" | "blocked" | "demo_armed" =
+  const popunderState: "standby" | "arming" | "armed" | "blocked" | "demo_armed" =
     !activated
       ? "standby"
       : !config.hasLivePopunder
       ? "demo_armed"
       : popunderScriptStatus === "blocked"
       ? "blocked"
-      : "armed";
+      : popunderScriptStatus === "loaded"
+      ? "armed"
+      : "arming";
 
-  const socialBarState: "standby" | "loaded" | "blocked" | "demo_visible" =
-    !activated
-      ? "standby"
-      : !config.hasLiveSocialBar
-      ? "demo_visible"
-      : socialBarScriptStatus === "blocked"
-      ? "blocked"
-      : "loaded";
+  const socialBarState:
+    | "standby"
+    | "loading"
+    | "loaded"
+    | "blocked"
+    | "demo_visible" = !activated
+    ? "standby"
+    : !config.hasLiveSocialBar
+    ? "demo_visible"
+    : socialBarScriptStatus === "blocked"
+    ? "blocked"
+    : socialBarScriptStatus === "loaded"
+    ? "loaded"
+    : "loading";
 
   const demoSocialDismissed = dismissedAtCount === activationCount;
 
-  // Inject optional Banner/Native ad slot cleanly if configured
+  // Mount Adsterra atOptions iframe / native banner safely inside its dedicated slot
   useEffect(() => {
     if (!config.hasLiveBanner || injectedBannerRef.current) return;
+    const slotEl = bannerSlotRef.current;
+    if (!slotEl || slotEl.dataset.loaded === "1") return;
     if (document.querySelector('script[data-adsterra-unit="banner"]')) {
       injectedBannerRef.current = true;
       return;
     }
 
     injectedBannerRef.current = true;
+    slotEl.dataset.loaded = "1";
+
+    if (config.bannerKey) {
+      window.atOptions = {
+        key: config.bannerKey,
+        format: config.bannerFormat,
+        height: config.bannerHeight,
+        width: config.bannerWidth,
+        params: {},
+      };
+    }
+
     const script = document.createElement("script");
     script.src = config.bannerScriptUrl;
     script.async = true;
+    script.setAttribute("data-cfasync", "false");
     script.dataset.adsterraUnit = "banner";
     script.onload = () => {
       onTelemetry({ type: "banner_loaded", isDemo: false });
@@ -75,8 +111,16 @@ export function AdsterraPostAdManager({
         errorMessage: "Adsterra banner script blocked",
       });
     };
-    document.body.appendChild(script);
-  }, [config.bannerScriptUrl, config.hasLiveBanner, onTelemetry]);
+    slotEl.appendChild(script);
+  }, [
+    config.bannerFormat,
+    config.bannerHeight,
+    config.bannerKey,
+    config.bannerScriptUrl,
+    config.bannerWidth,
+    config.hasLiveBanner,
+    onTelemetry,
+  ]);
 
   // Activate Popunder + Social Bar strictly AFTER VAST video ad completes/exits
   useEffect(() => {
@@ -95,6 +139,7 @@ export function AdsterraPostAdManager({
         const popScript = document.createElement("script");
         popScript.src = config.popunderScriptUrl;
         popScript.async = true;
+        popScript.setAttribute("data-cfasync", "false");
         popScript.dataset.adsterraUnit = "popunder";
         popScript.onload = () => {
           setPopunderScriptStatus("loaded");
@@ -132,6 +177,7 @@ export function AdsterraPostAdManager({
         const socialScript = document.createElement("script");
         socialScript.src = config.socialBarScriptUrl;
         socialScript.async = true;
+        socialScript.setAttribute("data-cfasync", "false");
         socialScript.dataset.adsterraUnit = "social-bar";
         socialScript.onload = () => {
           setSocialBarScriptStatus("loaded");
@@ -207,6 +253,7 @@ export function AdsterraPostAdManager({
               }`}
             >
               {popunderState === "standby" && "Standby"}
+              {popunderState === "arming" && "Arming..."}
               {popunderState === "armed" && "Armed"}
               {popunderState === "demo_armed" && "Demo Armed"}
               {popunderState === "blocked" && "Blocked"}
@@ -225,6 +272,7 @@ export function AdsterraPostAdManager({
               }`}
             >
               {socialBarState === "standby" && "Standby"}
+              {socialBarState === "loading" && "Loading..."}
               {socialBarState === "loaded" && "Active"}
               {socialBarState === "demo_visible" && "Demo Active"}
               {socialBarState === "blocked" && "Blocked"}
@@ -232,9 +280,17 @@ export function AdsterraPostAdManager({
           </div>
         </div>
 
-        {config.hasLiveBanner && config.bannerContainerId && (
-          <div className="mt-4 flex justify-center pt-2">
-            <div id={config.bannerContainerId} />
+        {config.hasLiveBanner && (
+          <div className="neu-inset mt-4 flex justify-center overflow-x-auto rounded-2xl p-2">
+            <div
+              ref={bannerSlotRef}
+              id={config.bannerContainerId || "adsterra-banner-slot"}
+              className="flex items-center justify-center"
+              style={{
+                minWidth: `${config.bannerWidth}px`,
+                minHeight: `${config.bannerHeight}px`,
+              }}
+            />
           </div>
         )}
       </div>

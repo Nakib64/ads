@@ -428,9 +428,15 @@ export const VastVideoModal = forwardRef<VastVideoModalHandle, VastVideoModalPro
             });
 
             manager.addEventListener(ima.AdErrorEvent.Type.AD_ERROR, (errEvt) => {
+              const errObj = (errEvt as ImaAdErrorEvent).getError?.();
+              const baseMsg = errObj?.getMessage?.() ?? "VAST playback error";
+              const code = errObj?.getErrorCode?.();
+              const vastCode = errObj?.getVastErrorCode?.();
+              const innerMsg = errObj?.getInnerError?.()?.message;
               const msg =
-                (errEvt as ImaAdErrorEvent).getError?.().getMessage?.() ??
-                "VAST playback error";
+                code || vastCode
+                  ? `[IMA ${code ?? "?"}${vastCode ? ` / VAST ${vastCode}` : ""}] ${baseMsg}${innerMsg ? ` (${innerMsg})` : ""}`
+                  : baseMsg;
               setStatus("error");
               setErrorText(msg);
               onTelemetry({
@@ -459,10 +465,61 @@ export const VastVideoModal = forwardRef<VastVideoModalHandle, VastVideoModalPro
           }
         );
 
+        let attemptedDirectFetch = false;
+
         adsLoader.addEventListener(ima.AdErrorEvent.Type.AD_ERROR, (errEvt) => {
+          const errObj = (errEvt as ImaAdErrorEvent).getError?.();
+          const baseMsg = errObj?.getMessage?.() ?? "VAST tag request failed";
+          const code = errObj?.getErrorCode?.();
+          const vastCode = errObj?.getVastErrorCode?.();
+          const innerMsg = errObj?.getInnerError?.()?.message;
           const msg =
-            (errEvt as ImaAdErrorEvent).getError?.().getMessage?.() ??
-            "VAST tag request failed";
+            code || vastCode
+              ? `[IMA ${code ?? "?"}${vastCode ? ` / VAST ${vastCode}` : ""}] ${baseMsg}${innerMsg ? ` (${innerMsg})` : ""}`
+              : baseMsg;
+
+          // If IMA bridge XHR failed with 1005 (e.g. VAST server rejects bridge preflight),
+          // retry once via direct browser GET (retaining end-user IP & cookies) -> adsResponse
+          if (!isDemo && code === 1005 && !attemptedDirectFetch) {
+            attemptedDirectFetch = true;
+            fetch(vastUrl, {
+              method: "GET",
+              credentials: "include",
+              cache: "no-store",
+            })
+              .then(async (res) => {
+                if (!res.ok) {
+                  throw new Error(`HTTP ${res.status}`);
+                }
+                const xml = await res.text();
+                if (!xml.includes("<VAST")) {
+                  throw new Error("Invalid VAST XML response");
+                }
+                const retryReq = new ima.AdsRequest();
+                retryReq.adsResponse = xml;
+                retryReq.linearAdSlotWidth = width;
+                retryReq.linearAdSlotHeight = height;
+                retryReq.nonLinearAdSlotWidth = width;
+                retryReq.nonLinearAdSlotHeight = Math.round(height * 0.3);
+                retryReq.vastLoadTimeout = 10000;
+                adsLoader.requestAds(retryReq);
+              })
+              .catch((fetchErr) => {
+                const detail =
+                  fetchErr instanceof Error ? fetchErr.message : "Direct fetch failed";
+                const combined = `${msg} | Direct fetch: ${detail}`;
+                setStatus("error");
+                setErrorText(combined);
+                onTelemetry({
+                  type: "vast_error",
+                  isDemo,
+                  errorMessage: combined,
+                });
+                finalizeRun("error", combined);
+              });
+            return;
+          }
+
           setStatus("error");
           setErrorText(msg);
           onTelemetry({
@@ -478,6 +535,7 @@ export const VastVideoModal = forwardRef<VastVideoModalHandle, VastVideoModalPro
         adsRequest.linearAdSlotHeight = height;
         adsRequest.nonLinearAdSlotWidth = width;
         adsRequest.nonLinearAdSlotHeight = Math.round(height * 0.3);
+        adsRequest.vastLoadTimeout = 10000;
 
         onTelemetry({
           type: "vast_request",
